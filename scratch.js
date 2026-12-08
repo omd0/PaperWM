@@ -1,5 +1,6 @@
 import Meta from 'gi://Meta';
 import Mtk from 'gi://Mtk';
+import { gettext as _ } from 'gettext';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
@@ -7,6 +8,7 @@ import * as WindowMenu from 'resource:///org/gnome/shell/ui/windowMenu.js';
 
 import { Settings, Utils, Tiling, Topbar } from './imports.js';
 import { Easer } from './utils.js';
+import * as SplitView from './splitView.js';
 
 let originalBuildMenu;
 let float, scratchFrame; // symbols used for expando properties on metawindow
@@ -24,8 +26,47 @@ export function enable() {
                 !Tiling.isTransient(window) && Tiling.spaces.spaceOfWindow(window)?.indexOf(window) === -1)
                 item.setOrnament(PopupMenu.Ornament.CHECK);
 
+            addSplitViewActions(this, window);
             originalBuildMenu.call(this, window);
         };
+}
+
+export function addSplitViewActions(menu, window) {
+    const active = SplitView.active(window);
+    const eligible = SplitView.eligible(window);
+    if (!eligible && !active)
+        return false;
+
+    if (eligible) {
+        const candidates = SplitView.candidates(window);
+
+        for (const [label, side] of [[_('Tile Left'), 'left'], [_('Tile Right'), 'right']]) {
+            const picker = new PopupMenu.PopupSubMenuMenuItem(label, true);
+            menu.addMenuItem(picker);
+
+            if (candidates.length === 0) {
+                const empty = new PopupMenu.PopupMenuItem(_('No eligible partner windows'));
+                empty.setSensitive(false);
+                picker.menu.addMenuItem(empty);
+            } else {
+                for (const candidate of candidates) {
+                    const title = candidate.get_title() || _('Untitled window');
+                    picker.menu.addAction(title, () => SplitView.pair(window, candidate, side));
+                }
+            }
+
+            picker.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+            picker.menu.addAction(_('Cancel'), () => picker.menu.close());
+        }
+    }
+
+    if (active) {
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        menu.addAction(_('Swap'), () => SplitView.swap(window));
+        menu.addAction(_('Leave Split View'), () => SplitView.leave(window));
+    }
+
+    return true;
 }
 
 export function disable() {

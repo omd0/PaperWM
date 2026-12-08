@@ -8,6 +8,7 @@ import {
     Settings, Utils, Tiling, Navigator,
     App, Scratch, LiveAltTab, Topbar
 } from './imports.js';
+import * as SplitView from './splitView.js';
 
 const Seat = (global.stage.get_context?.().get_backend() ??
     Clutter.get_default_backend()).get_default_seat();
@@ -91,6 +92,16 @@ export function setupActions(settings) {
     keycomboMap = {}; // keycombo   -> action
 
     /* Initialize keybindings */
+    registerAction('split-view-left', window => SplitView.assignSide(window, 'left'),
+        { settings, mutterFlags: Meta.KeyBindingFlags.PER_WINDOW });
+    registerAction('split-view-right', window => SplitView.assignSide(window, 'right'),
+        { settings, mutterFlags: Meta.KeyBindingFlags.PER_WINDOW });
+    registerAction('split-view-switch', window => {
+        const partner = SplitView.partnerOf(window);
+        if (partner)
+            Main.activateWindow(partner);
+    }, { settings, mutterFlags: Meta.KeyBindingFlags.PER_WINDOW });
+
     registerAction('live-alt-tab', LiveAltTab.liveAltTab, { settings });
     registerAction('live-alt-tab-backward', LiveAltTab.liveAltTab,
         { settings, mutterFlags: Meta.KeyBindingFlags.IS_REVERSED });

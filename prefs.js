@@ -330,6 +330,9 @@ class SettingsWidget {
             this._settings.set_boolean('show-workspace-indicator', !state);
         });
 
+        const panelControls = this.builder.get_object('panel-controls');
+        this._settings.bind('panel-controls', panelControls, 'active-id', Gio.SettingsBindFlags.DEFAULT);
+
         // Workspaces
         booleanStateChanged('use-default-background');
 

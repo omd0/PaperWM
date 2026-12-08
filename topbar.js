@@ -6,12 +6,14 @@ import Graphene from 'gi://Graphene';
 import Meta from 'gi://Meta';
 import St from 'gi://St';
 import Pango from 'gi://Pango';
+import { gettext as _ } from 'gettext';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as panelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as popupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 import { Settings, Utils, Tiling, Navigator, Scratch } from './imports.js';
+import { monitorFullscreen } from './splitView.js';
 
 // eslint-disable-next-line no-undef
 const workspaceManager = global.workspace_manager;
@@ -24,7 +26,7 @@ const display = global.display;
 
 export let panelBox = Main.layoutManager.panelBox;
 
-export let menu, focusButton, openPositionButton;
+export let menu, focusButton, openPositionButton, splitViewButton;
 let openPrefs, screenSignals, signals, gsettings;
 let activeOpenWindowPositions;
 
@@ -67,20 +69,21 @@ export function enable (extension) {
     menu = new WorkspaceMenu();
     focusButton = new FocusButton();
     openPositionButton = new OpenPositionButton();
+    splitViewButton = new SplitViewButton();
 
     Main.panel.addToStatusArea('WorkspaceMenu', menu, 1, 'left');
     Main.panel.addToStatusArea('FocusButton', focusButton, 2, 'left');
     Main.panel.addToStatusArea('OpenPositionButton', openPositionButton, 3, 'left');
+    Main.panel.addToStatusArea('SplitViewButton', splitViewButton, 4, 'left');
 
     /* This causes a crash on GNOME 48
     Tiling.spaces.forEach(s => {
         s.workspaceLabel.clutter_text.set_font_description(menu.label.clutter_text.font_description);
     });*/
 
-    fixWorkspaceIndicator();
-    fixFocusModeIcon();
-    fixOpenPositionIcon();
+    fixPanelControls();
     fixStyle();
+    signals.connect(gsettings, 'changed::panel-controls', fixPanelControls);
 
     screenSignals.push(
         workspaceManager.connect_after('workspace-switched',
@@ -144,6 +147,8 @@ export function disable() {
     focusButton = null;
     openPositionButton.destroy();
     openPositionButton = null;
+    splitViewButton.destroy();
+    splitViewButton = null;
     activeOpenWindowPositions = null;
     menu.destroy();
     menu = null;
@@ -709,6 +714,64 @@ export const OpenPositionButton = GObject.registerClass(
     }
 );
 
+class SplitViewMenu extends popupMenu.PopupMenu {
+    open(animate) {
+        if (this.isOpen || Main.overview.visible || Tiling.inPreview !== Tiling.PreviewMode.NONE)
+            return;
+        this.removeAll();
+        if (gsettings.get_string('panel-controls') === 'combined') {
+            this.addAction(_('PaperWM Preferences'), openPrefs);
+            this.addAction(_('Cycle window focus mode'), () => Tiling.switchToNextFocusMode());
+            this.addAction(_('Cycle new window position'), switchToNextOpenPositionMode);
+            this.addMenuItem(new popupMenu.PopupSeparatorMenuItem());
+        }
+        if (!Scratch.addSplitViewActions(this, display.focus_window)) {
+            const hint = this.addAction(_('Focus a tiled window to use Split View'), () => {});
+            hint.setSensitive(false);
+        }
+        super.open(animate);
+    }
+}
+
+const SplitViewButton = GObject.registerClass(
+    class SplitViewButton extends panelMenu.Button {
+        _init() {
+            super._init(0.0, 'Split View', true);
+            this.setMenu(new SplitViewMenu(this, 0.0, St.Side.TOP));
+            this.name = 'split-view-button';
+            this.accessible_name = 'Split View';
+            this.add_child(new St.Icon({
+                icon_name: 'view-dual-symbolic',
+                style_class: 'system-status-icon',
+                style: 'color: #6be67b;',
+            }));
+            this._hoverTimeout = 0;
+            this.connect('enter-event', () => {
+                this._cancelHover();
+                this._hoverTimeout = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 180, () => {
+                    this._hoverTimeout = 0;
+                    if (this.visible && this.hover && gsettings.get_string('panel-controls') === 'separate')
+                        this.menu.open();
+                    return GLib.SOURCE_REMOVE;
+                });
+                return Clutter.EVENT_PROPAGATE;
+            });
+            this.connect('leave-event', () => {
+                this._cancelHover();
+                return Clutter.EVENT_PROPAGATE;
+            });
+            this.connect('destroy', () => this._cancelHover());
+        }
+
+        _cancelHover() {
+            if (this._hoverTimeout) {
+                GLib.source_remove(this._hoverTimeout);
+                this._hoverTimeout = 0;
+            }
+        }
+    }
+);
+
 export const WorkspaceMenu = GObject.registerClass(
     class WorkspaceMenu extends panelMenu.Button {
         _init() {
@@ -938,7 +1001,7 @@ export function fixTopBar() {
     const focused = display.focus_window;
     const focusIsFloatOrScratch = focused && (space.isFloating(focused) || Scratch.isScratchWindow(focused));
     // check if is currently fullscreened (check focused-floating, focused-scratch, and selected/tiled window)
-    const fullscreen = focusIsFloatOrScratch ? focused.fullscreen : selected && selected.fullscreen;
+    const fullscreen = monitorFullscreen(focusIsFloatOrScratch ? focused : selected);
 
     if (normal && !space.showTopBar) {
         hideTopBar();
@@ -959,8 +1022,19 @@ export function hideTopBar() {
     panelBox.hide();
 }
 
+function fixPanelControls() {
+    const mode = gsettings.get_string('panel-controls');
+    menu.menu.close();
+    splitViewButton.menu.close();
+    splitViewButton.accessible_name = mode === 'combined' ? _('PaperWM') : _('Split View');
+    splitViewButton.visible = mode !== 'hidden';
+    fixWorkspaceIndicator();
+    fixFocusModeIcon();
+    fixOpenPositionIcon();
+}
+
 export function fixWorkspaceIndicator() {
-    const show = Settings.prefs.show_workspace_indicator;
+    const show = gsettings.get_string('panel-controls') === 'separate' && Settings.prefs.show_workspace_indicator;
     if (show) {
         Main.panel.statusArea.activities.hide();
         menu.show();
@@ -972,12 +1046,12 @@ export function fixWorkspaceIndicator() {
 }
 
 export function fixFocusModeIcon() {
-    Settings.prefs.show_focus_mode_icon ? focusButton.show() : focusButton.hide();
+    focusButton.visible = gsettings.get_string('panel-controls') === 'separate' && Settings.prefs.show_focus_mode_icon;
     Tiling.spaces.forEach(s => s.showFocusModeIcon());
 }
 
 export function fixOpenPositionIcon() {
-    Settings.prefs.show_open_position_icon ? openPositionButton.show() : openPositionButton.hide();
+    openPositionButton.visible = gsettings.get_string('panel-controls') === 'separate' && Settings.prefs.show_open_position_icon;
 }
 
 /**

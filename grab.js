@@ -7,6 +7,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import { Settings, Utils, Tiling, Navigator, Scratch, Gestures } from './imports.js';
+import * as SplitView from './splitView.js';
 import { DispatcherMode, Easer } from './utils.js';
 
 export let grabbed = false;
@@ -62,6 +63,7 @@ export class MoveGrab {
 
         this.initialSpace = space || Tiling.spaces.spaceOfWindow(metaWindow);
         this.zoneActors = new Set();
+        this.splitPair = SplitView.active(metaWindow);
 
         // save whether this was tiled window at start of grab
         this.wasTiled = !(this.initialSpace.isFloating(metaWindow) ||
@@ -417,8 +419,13 @@ export class MoveGrab {
 
         const space = this.initialSpace;
         let [x, y] = space.globalToViewport(gx, gy);
-        space.targetX = x - this.scrollAnchor;
-        space.cloneContainer.x = space.targetX;
+        if (this.splitPair && SplitView.active(metaWindow) === this.splitPair) {
+            // Move just this clone; the partner stays put as the drop target.
+            clone.x = space.globalToScroll(gx, gy)[0] - dx;
+        } else {
+            space.targetX = x - this.scrollAnchor;
+            space.cloneContainer.x = space.targetX;
+        }
 
         clone.y = y - dy;
 
@@ -447,6 +454,15 @@ export class MoveGrab {
         let [gx, gy] = global.get_pointer();
 
         this.zoneActors.forEach(actor => actor.destroy());
+        if (clone && !this.dnd && this.splitPair && SplitView.active(metaWindow) === this.splitPair) {
+            const opposite = metaWindow === this.splitPair.left
+                ? this.splitPair.right
+                : this.splitPair.left;
+            const oppositeFrame = SplitView.paneFrame(opposite) ?? opposite.get_frame_rect();
+            if (gx >= oppositeFrame.x && gx < oppositeFrame.x + oppositeFrame.width &&
+                gy >= oppositeFrame.y && gy < oppositeFrame.y + oppositeFrame.height)
+                SplitView.swap(metaWindow);
+        }
         let params = {
             time: Settings.prefs.animation_time,
             scale_x: 1,

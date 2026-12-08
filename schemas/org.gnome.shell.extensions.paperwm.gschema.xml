@@ -209,6 +209,20 @@
       <summary>Create/drop windows at end position</summary>
     </key>
 
+    <key type="as" name="split-view-left">
+      <default>[]</default>
+      <summary>Assign focused window to the left</summary>
+      <description>Pair with the most recently used eligible window on the same workspace, or move the focused pane to the left.</description>
+    </key>
+    <key type="as" name="split-view-right">
+      <default>[]</default>
+      <summary>Assign focused window to the right</summary>
+      <description>Pair with the most recently used eligible window on the same workspace, or move the focused pane to the right.</description>
+    </key>
+    <key type="as" name="split-view-switch">
+      <default>[]</default>
+      <summary>Switch to the other Split View window</summary>
+    </key>
     <key type="as" name="switch-next">
       <default><![CDATA[['<Super>period']]]></default>
       <summary>Switch to the next window</summary>
@@ -693,6 +707,15 @@
         <summary>Disables all topbar styling by PaperWM</summary>
     </key>
 
+    <key type="s" name="panel-controls">
+      <choices>
+        <choice value="separate"/>
+        <choice value="combined"/>
+        <choice value="hidden"/>
+      </choices>
+      <default>'separate'</default>
+      <summary>PaperWM top bar controls</summary>
+    </key>
     <key type="b" name="show-workspace-indicator">
         <default>true</default>
         <summary>Show the workspace indicator/name in the topbar</summary>

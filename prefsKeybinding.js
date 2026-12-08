@@ -11,6 +11,7 @@ const _ = s => s;
 const KEYBINDINGS_KEY = 'org.gnome.shell.extensions.paperwm.keybindings';
 
 const sections = {
+    splitView: 'Split View',
     windows: 'Windows',
     workspaces: 'Workspaces',
     monitors: 'Monitors',
@@ -18,6 +19,11 @@ const sections = {
 };
 
 const actions = {
+    splitView: [
+        'split-view-left',
+        'split-view-right',
+        'split-view-switch',
+    ],
     windows: [
         'new-window',
         'close-window',

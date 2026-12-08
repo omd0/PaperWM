@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<repository version="1.2"
+            xmlns="http://www.gtk.org/introspection/core/1.0"
+            xmlns:c="http://www.gtk.org/introspection/c/1.0">
+  <include name="Meta" version="18"/>
+  <namespace name="PaperWMPane" version="1.0" shared-library="libpaperwm-pane.so"
+             c:identifier-prefixes="PaperWMPane" c:symbol-prefixes="paperwm_pane">
+    <function name="set_rect" c:identifier="paperwm_pane_set_rect">
+      <return-value transfer-ownership="none"><type name="none" c:type="void"/></return-value>
+      <parameters>
+        <parameter name="info" transfer-ownership="none"><type name="Meta.ExternalConstraintInfo" c:type="MetaExternalConstraintInfo*"/></parameter>
+        <parameter name="x" transfer-ownership="none"><type name="gint" c:type="int"/></parameter>
+        <parameter name="y" transfer-ownership="none"><type name="gint" c:type="int"/></parameter>
+        <parameter name="width" transfer-ownership="none"><type name="gint" c:type="int"/></parameter>
+        <parameter name="height" transfer-ownership="none"><type name="gint" c:type="int"/></parameter>
+      </parameters>
+    </function>
+  </namespace>
+</repository>

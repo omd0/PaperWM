@@ -17,6 +17,7 @@ import * as WindowPreview from 'resource:///org/gnome/shell/ui/windowPreview.js'
 import * as Screenshot from 'resource:///org/gnome/shell/ui/screenshot.js';
 
 import { Utils, Tiling, Scratch, Settings, OverviewLayout } from './imports.js';
+import * as SplitView from './splitView.js';
 
 /**
   Some of Gnome Shell's default behavior is really sub-optimal when using
@@ -49,6 +50,8 @@ export function enable(extension) {
 
 export function disable() {
     disableOverrides();
+    if (SplitView.supportsPaneFullscreen())
+        Main.layoutManager._updateFullscreen?.();
     restoreRuntimeDisables();
     actions.forEach(a => global.stage.add_action(a));
     actions = null;
@@ -145,6 +148,40 @@ export function enableOverride(obj, name) {
  * on PaperWM disable.
  */
 export function setupOverrides() {
+    if (SplitView.supportsPaneFullscreen()) {
+        // Keep Mutter's client fullscreen state, but don't apply Shell's
+        // monitor-wide fullscreen policy to a window constrained to its pane.
+        registerOverrideProp(global.display, 'get_monitor_in_fullscreen', function (index) {
+            const upstream = getSavedProp(this, 'get_monitor_in_fullscreen');
+            const fullscreen = upstream.call(this, index);
+            const monitor = Main.layoutManager.monitors[index];
+            if (!fullscreen || !monitor)
+                return fullscreen;
+
+            const workspace = global.workspace_manager.get_active_workspace();
+            let hasPane = false;
+            for (const actor of global.get_window_actors()) {
+                const window = actor.meta_window;
+                if (!window || window._paperwmUnmanaging || window.minimized ||
+                    !(window.is_on_all_workspaces() || window.get_workspace() === workspace))
+                    continue;
+
+                if (!window.fullscreen && !(window.is_override_redirect() && window.is_monitor_sized()))
+                    continue;
+
+                const { x, y, width, height } = window.get_frame_rect();
+                if (x >= monitor.x + monitor.width || x + width <= monitor.x ||
+                    y >= monitor.y + monitor.height || y + height <= monitor.y)
+                    continue;
+
+                if (!SplitView.active(window))
+                    return fullscreen;
+                hasPane = true;
+            }
+            return !hasPane;
+        });
+    }
+
     registerOverridePrototype(WorkspaceAnimation.WorkspaceAnimationController, 'animateSwitch',
         // WorkspaceAnimation.WorkspaceAnimationController.animateSwitch
         // Disable the workspace switching animation in Gnome 40+
@@ -326,6 +363,20 @@ export function setupOverrides() {
         const onMonitor = this.monitorIndex === space.monitor?.index;
         return onSpace && onMonitor;
     });
+    const thumbnail = WorkspaceThumbnail.WorkspaceThumbnail;
+    if (thumbnail.prototype.acceptDropInternal) {
+        registerOverridePrototype(thumbnail, 'acceptDropInternal', function(source, actor, time) {
+            const space = Tiling.spaces?.spaceOf(this.metaWorkspace);
+            const windows = source.metaWindow && space?.monitor.index === this.monitorIndex
+                ? space.getWindows() : null;
+            const first = windows?.length === 1 ? windows[0] : null;
+            // Shell owns drop validation and moving across monitors/workspaces.
+            const accepted = getSavedPrototype(thumbnail, 'acceptDropInternal').call(this, source, actor, time);
+            if (accepted && first?.fullscreen)
+                SplitView.pair(first, source.metaWindow, 'left');
+            return accepted;
+        });
+    }
 
     /**
      * Resolve issue where window that is set to minimise-on-close should be removed

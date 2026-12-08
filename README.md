@@ -139,6 +139,38 @@ You can scroll the tiling by swiping the trackpad horizontally with three finger
 | <kbd>Super</kbd><kbd>t</kbd>                                                                      | Take window(s) dropping when finished navigating |
 | _Not set by default (set in extension settings)_                                                  | Activate the window under mouse cursor |
 
+### Split View ###
+
+To keep two windows visible side by side, focus a tiled window and hover over
+or click the **green Split View button** in the GNOME top bar. Choose **Tile
+Left** or **Tile Right** for that window, then select the title of its partner.
+The same actions are available in the window menu (normally **Alt+Space**).
+Press **Esc** to back out without moving a window.
+
+The two windows share the first window’s work area, initially half each unless
+an app needs more room. PaperWM keeps both visible when you switch focus between
+them. A partner from another workspace moves to the first window’s workspace.
+
+- **Resize:** drag the divider between the two windows.
+- **Fullscreen:** with pane fullscreen support installed, press **F11** in
+  Chrome or use the video player’s fullscreen button. The app receives the
+  pane’s actual width and height and can reflow as the divider moves. The
+  other window stays usable. Press **F11** again or use the player’s exit
+  shortcut (usually **Esc**) to return to the normal tile.
+- **Swap:** drag one window’s title bar onto the other window, or choose **Swap**.
+- **Exit:** choose **Leave Split View** from either window’s menu or the green
+  button. Both remain ordinary tiles on this workspace, at their previous widths.
+- **From the overview:** drag a window onto a workspace thumbnail whose only
+  tiled window is fullscreen. The fullscreen window takes the left side and the
+  dragged window takes the right. Select that workspace to use the pair.
+
+On GNOME 50, build with `make PANE_FULLSCREEN=1 release` (ZIP) or
+`make PANE_FULLSCREEN=1 install` (source install). Build on the target
+architecture with the Mutter 18 development files, a C compiler,
+`pkg-config`, and `gi-compile-repository`. Without the helper, requesting
+fullscreen leaves the pair and uses ordinary monitor fullscreen. A pane changes
+the app’s fullscreen window size, not the monitor’s reported dimensions.
+
 ### The workspace stack & monitors ###
 
 Pressing <kbd>Super</kbd><kbd>Above_Tab</kbd> will slide the active workspace down revealing the stack as shown in the above screenshot. You can then flip through the most recently used workspaces with repeated <kbd>Above_Tab</kbd> presses while holding <kbd>Super</kbd> down. <kbd>Above_Tab</kbd> is the key above <kbd>Tab</kbd> (<kbd>\`</kbd> in a US qwerty layout). Like alt-tab <kbd>Shift</kbd> is added to move in reverse order:

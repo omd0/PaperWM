@@ -13,6 +13,8 @@ import {
 import { Easer, DispatcherMode } from './utils.js';
 import { ClickOverlay } from './stackoverlay.js';
 import { WorkspaceSettings } from './workspace.js';
+import * as SplitView from './splitView.js';
+import { getPointerWatcher } from './pointerwatcher.js';
 
 const { signals: Signals } = imports;
 const workspaceManager = global.workspace_manager;
@@ -95,6 +97,7 @@ let monitorChangeTimeout, driftTimeout;
 let workspaceSettings;
 let pendingGrabInsert;
 let compositorGrab;
+let pipPointerWatch;
 export let inGrab;
 export function enable(extension) {
     inGrab = false;
@@ -112,6 +115,7 @@ export function enable(extension) {
 
     signals = new Utils.Signals();
     grabSignals = new Utils.Signals();
+    watchPictureInPictureFocus();
 
     workspaceChangeTimeouts = []; // init array to hold timeouts
 
@@ -206,6 +210,9 @@ export function enable(extension) {
 }
 
 export function disable() {
+    pipPointerWatch?.remove();
+    pipPointerWatch = null;
+    SplitView.disable();
     if (compositorGrab?.window) {
         delete compositorGrab.window._paperwmDeferredInsert;
     }
@@ -589,7 +596,10 @@ export class Space extends Array {
 
             let resizable = !mw.fullscreen && !isMaximized(mw);
 
-            if (mw.preferredWidth) {
+            const splitWidth = SplitView.widthFor(mw);
+            if (splitWidth !== undefined) {
+                targetWidth = splitWidth;
+            } else if (mw.preferredWidth) {
                 let prop = mw.preferredWidth;
                 if (prop.value <= 0) {
                     console.warn("invalid preferredWidth value");
@@ -606,7 +616,10 @@ export class Space extends Array {
                 }
             }
 
-            if (resizable) {
+            if (mw.fullscreen && splitWidth !== undefined) {
+                mw._targetWidth = targetWidth;
+                mw._targetHeight = targetHeight;
+            } else if (resizable) {
                 const hasNewTarget = mw._targetWidth !== targetWidth || mw._targetHeight !== targetHeight;
                 const targetReached = f.width === targetWidth && f.height === targetHeight;
 
@@ -623,7 +636,7 @@ export class Space extends Array {
                 targetWidth = f.width;
                 targetHeight = f.height;
             }
-            if (mw.maximized_vertically) {
+            if (mw.maximized_vertically && !(mw.fullscreen && splitWidth !== undefined)) {
                 // NOTE: This should really be f.y - monitor.y, but eg. firefox
                 // on wayland reports the wrong y coordinates at this point.
                 y -= Settings.prefs.vertical_margin;
@@ -676,6 +689,7 @@ export class Space extends Array {
         const callback = options?.callback;
 
         this._inLayout = true;
+        SplitView.validate(this);
         this.startAnimate();
 
         let time = Settings.prefs.animation_time;
@@ -697,7 +711,7 @@ export class Space extends Array {
         const panelBoxHeight = Topbar.panelBox.height;
         const primaryMonitor = Main.layoutManager.primaryMonitor;
         switch (true) {
-        case this.selectedWindow?.fullscreen:
+        case SplitView.monitorFullscreen(this.selectedWindow):
             workArea.y = 0;
             this.setSpaceTopbarElementsVisible(false);
             break;
@@ -884,8 +898,8 @@ export class Space extends Array {
             return false;
         } else {
             // Fullscreen windows are only placeable on the monitor origin
-            if ((isMaximized(metaWindow) && x !== min) ||
-                (metaWindow.fullscreen && x !== 0)) {
+            if ((!SplitView.active(metaWindow) && isMaximized(metaWindow) && x !== min) ||
+                (SplitView.monitorFullscreen(metaWindow) && x !== 0)) {
                 return false;
             }
             return true;
@@ -942,7 +956,7 @@ export class Space extends Array {
          * always positioned correctly (synced with clone position).
          */
         this.signals.connect(metaWindow, 'position-changed', w => {
-            if (inGrab)
+            if (inGrab || (w.fullscreen && SplitView.active(w)))
                 return;
 
             let f = w.get_frame_rect();
@@ -1073,7 +1087,7 @@ export class Space extends Array {
      * Returns true iff this space has a currently fullscreened window.
      */
     hasFullScreenWindow() {
-        return this.getWindows().some(w => w.fullscreen);
+        return this.getWindows().some(SplitView.monitorFullscreen);
     }
 
     swap(direction, metaWindow) {
@@ -1414,6 +1428,7 @@ export class Space extends Array {
             if (Easer.isEasing(w.clone))
                 return;
 
+            SplitView.syncFullscreenFrame(w);
             let unMovable = w.fullscreen || isMaximized(w);
             if (unMovable)
                 return;
@@ -1899,7 +1914,7 @@ border-radius: ${borderWidth}px;
             return;
         }
 
-        if (this.selectedWindow?.fullscreen) {
+        if (SplitView.monitorFullscreen(this.selectedWindow)) {
             setVisible(false);
             this.enableWindowPositionBar(false);
             return;
@@ -1920,7 +1935,7 @@ border-radius: ${borderWidth}px;
         }
 
         // if current window is fullscreen, don't show
-        if (this?.selectedWindow?.fullscreen) {
+        if (SplitView.monitorFullscreen(this.selectedWindow)) {
             visible = false;
         }
 
@@ -2254,6 +2269,7 @@ border-radius: ${borderWidth}px;
 
     destroy() {
         this.getWindows().forEach(w => {
+            SplitView.leave(w, false);
             removePaperWMFlags(w);
         });
         this.signals.destroy();
@@ -2951,7 +2967,7 @@ export const Spaces = class Spaces extends Map {
             }
 
             let selected = space.selectedWindow;
-            if (selected && selected.fullscreen && space !== toSpace) {
+            if (SplitView.monitorFullscreen(selected) && space !== toSpace) {
                 selected.clone.y = Main.panel.height + Settings.prefs.vertical_margin;
             }
         });
@@ -2971,7 +2987,7 @@ export const Spaces = class Spaces extends Map {
         this._animateToSpaceOrdered(this.selectedSpace, false);
 
         let selected = this.selectedSpace.selectedWindow;
-        if (selected && selected.fullscreen) {
+        if (SplitView.monitorFullscreen(selected)) {
             Easer.addEase(selected.clone, {
                 y: Main.panel.height + Settings.prefs.vertical_margin,
                 time: Settings.prefs.animation_time,
@@ -3131,7 +3147,7 @@ export const Spaces = class Spaces extends Map {
             let sibling = mru[i - 1].clip;
             child !== sibling && cloneParent.set_child_below_sibling(child, sibling);
             let selected = space.selectedWindow;
-            if (selected && selected.fullscreen) {
+            if (SplitView.monitorFullscreen(selected)) {
                 selected.clone.y = Main.panel.height + Settings.prefs.vertical_margin;
             }
         });
@@ -3140,7 +3156,7 @@ export const Spaces = class Spaces extends Map {
         space.actor.scale_x = 1;
 
         let selected = space.selectedWindow;
-        if (selected && selected.fullscreen) {
+        if (SplitView.monitorFullscreen(selected)) {
             Easer.addEase(selected.clone, {
                 y: Main.panel.height + Settings.prefs.vertical_margin,
                 time: Settings.prefs.animation_time,
@@ -3546,7 +3562,7 @@ function isMaximizedHorizontal(metaWindow) {
     return metaWindow.get_maximized() === Meta.MaximizeFlags.Horizontal;
 }
 
-function unmaximize(metaWindow, flags) {
+export function unmaximize(metaWindow, flags) {
     if (!metaWindow) {
         return false;
     }
@@ -3627,6 +3643,16 @@ export function registerWindow(metaWindow) {
 
     // Note: runs before gnome-shell's minimize handling code
     signals.connect(metaWindow, 'notify::fullscreen', () => {
+        const pair = SplitView.active(metaWindow);
+        if (pair) {
+            if (SplitView.supportsPaneFullscreen()) {
+                SplitView.syncFullscreenFrame(metaWindow);
+                pair.space.queueLayout(false);
+                Topbar.fixTopBar();
+                return;
+            }
+            SplitView.leave(metaWindow);
+        }
         // if window is in a column, expel it
         barf(metaWindow, metaWindow);
 
@@ -3759,7 +3785,6 @@ export function allocateClone(metaWindow) {
         buffer.y - frame.y);
     cloneActor.set_size(buffer.width, buffer.height);
     clone.set_size(frame.width, frame.height);
-
     // update shade sizing too, we want it a little bigger
     const [width, height] = clone.get_size();
     metaWindow.clone.shade.set_position(-1, -1);
@@ -3779,8 +3804,8 @@ export function allocateClone(metaWindow) {
         selection.x = hMax ? 0 : -protrusion;
         selection.y = vMax ? 0 : -protrusion;
         selection.set_size(
-            frame.width + (hMax ? 0 : protrusion * 2),
-            frame.height + (vMax ? 0 : protrusion * 2));
+            width + (hMax ? 0 : protrusion * 2),
+            height + (vMax ? 0 : protrusion * 2));
 
         const rtop = Settings.prefs.selection_border_radius_top;
         const rbottom = Settings.prefs.selection_border_radius_bottom;
@@ -3861,6 +3886,10 @@ export function resizeHandler(metaWindow) {
         return;
     }
 
+    if (metaWindow.fullscreen && SplitView.active(metaWindow)) {
+        space.queueLayout(false);
+        return;
+    }
     const f = metaWindow.get_frame_rect();
     metaWindow._targetWidth = null;
     metaWindow._targetHeight = null;
@@ -3928,7 +3957,7 @@ export function resizeHandler(metaWindow) {
     if (needLayout && !space._inLayout) {
         // Restore window position when eg. exiting fullscreen
         let callback = () => { };
-        if (addCallback && !Navigator.navigating && selected) {
+        if (addCallback && !Navigator.navigating && selected && !SplitView.active(metaWindow)) {
             callback = () => {
                 moveTo(x, true);
             };
@@ -4525,6 +4554,11 @@ export function animateDown(metaWindow) {
 }
 
 export function ensuredX(meta_window, space) {
+    const pair = SplitView.active(meta_window);
+    if (pair) {
+        return space.workArea().x + Settings.prefs.horizontal_margin +
+            meta_window.clone.targetX - pair.left.clone.targetX;
+    }
     let index = space.indexOf(meta_window);
     let last = space.selectedWindow;
     let lastIndex = space.indexOf(last);
@@ -4600,7 +4634,7 @@ export function ensureViewport(meta_window, space, options = {}) {
     if (index === -1 || space.length === 0)
         return undefined;
 
-    if (space.selectedWindow.fullscreen &&
+    if (SplitView.monitorFullscreen(space.selectedWindow) &&
         !meta_window.fullscreen) {
         animateDown(space.selectedWindow);
     }
@@ -4608,7 +4642,7 @@ export function ensureViewport(meta_window, space, options = {}) {
 
     space.selectedWindow = meta_window;
     let selected = space.selectedWindow;
-    if (!inPreview && selected.fullscreen) {
+    if (!inPreview && SplitView.monitorFullscreen(selected)) {
         let y = 0;
         let ty = selected.clone.get_transition('y');
         if (!space.isVisible(selected)) {
@@ -4864,6 +4898,53 @@ export function getDefaultFocusMode() {
     }
 }
 
+function watchPictureInPictureFocus() {
+    let lastWindow;
+    const focusChanged = () => {
+        pipPointerWatch?.remove();
+        pipPointerWatch = null;
+
+        const window = global.display.focus_window;
+        if (!window)
+            return;
+        if (!Settings.pictureInPictureTitle.test(window.title)) {
+            lastWindow = window;
+            return;
+        }
+
+        const previous = lastWindow;
+        if (!previous)
+            return;
+
+        const containsPointer = (x, y) => {
+            const frame = window.get_frame_rect();
+            return x >= frame.x && x < frame.x + frame.width &&
+                y >= frame.y && y < frame.y + frame.height;
+        };
+        const [x, y] = global.get_pointer();
+        let wasInside = containsPointer(x, y);
+        pipPointerWatch = getPointerWatcher().addWatch(50, (px, py) => {
+            if (global.display.focus_window !== window || inGrab || compositorGrab || Main.overview.visible)
+                return;
+            if (containsPointer(px, py)) {
+                wasInside = true;
+                return;
+            }
+            if (!wasInside)
+                return;
+
+            pipPointerWatch.remove();
+            pipPointerWatch = null;
+            if (previous.get_compositor_private() && !previous.minimized &&
+                (previous.is_on_all_workspaces() ||
+                    previous.get_workspace() === workspaceManager.get_active_workspace()))
+                Main.activateWindow(previous);
+        });
+    };
+    signals.connect(global.display, 'notify::focus-window', focusChanged);
+    focusChanged();
+}
+
 // `MetaWindow::focus` handling
 export function focus_handler(metaWindow) {
     console.debug("focus:", metaWindow?.title);
@@ -4888,7 +4969,7 @@ export function focus_handler(metaWindow) {
         Utils.warpPointerToMonitor(space.monitor);
     }
 
-    if (metaWindow.fullscreen) {
+    if (SplitView.monitorFullscreen(metaWindow)) {
         space.enableWindowPositionBar(false);
         space.setSpaceTopbarElementsVisible(false);
         space.hideSelection();
@@ -4897,7 +4978,7 @@ export function focus_handler(metaWindow) {
         }
     }
     else {
-        space.getWindows().filter(w => w.fullscreen).forEach(w => {
+        space.getWindows().filter(SplitView.monitorFullscreen).forEach(w => {
             if (
                 w._fullscreen_above !== null &&
                 !w._fullscreen_above

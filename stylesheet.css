@@ -72,3 +72,12 @@ NOTE: please update `./config/users.css` with any new styles added here.
     border: 0; /* disable border to calm it down a bit */
     border-radius: 1px;
 }
+
+.paperwm-split-divider {
+    background-color: rgba(128, 128, 128, 0.35);
+    border-radius: 6px;
+}
+
+.paperwm-split-divider:hover {
+    background-color: rgba(128, 128, 128, 0.8);
+}

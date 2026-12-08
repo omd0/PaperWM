@@ -15,7 +15,16 @@ JS_FILES       = $(wildcard *.js)
 UI_FILES       = $(wildcard *.ui)
 RESOURCE_FILES = $(wildcard resources/*)
 
+PANE_FULLSCREEN ?= 0
+PANE_CFLAGS = $(shell pkg-config --cflags libmutter-18 mutter-mtk-18 mutter-cogl-18 atk)
+PANE_GIR_DIR = $(shell pkg-config --variable=girdir libmutter-18)
+PANE_GIR_FLAGS =
+ifeq ($(PANE_FULLSCREEN),1)
+PANE_FILES = native/libpaperwm-pane.so native/PaperWMPane-1.0.typelib
+endif
+
 RELEASE_FILES = $(JS_FILES) $(UI_FILES) $(RESOURCE_FILES) \
+				$(PANE_FILES) \
 				$(CONFIG_FILES) $(GSCHEMA_FILES) \
 				schemas/gschemas.compiled \
 				metadata.json \
@@ -36,7 +45,7 @@ SHELL=/bin/bash
 all: $(RELEASE_FILES)
 
 ## Install PaperWM on this system
-install: schemas/gschemas.compiled
+install: schemas/gschemas.compiled $(PANE_FILES)
 	@if [[ ! -L "$(TARGET)" && -d "$(TARGET)" ]]; \
 	then                                    \
 		echo;                               \
@@ -86,15 +95,20 @@ uninstall:
 ## Generate a release zip for review on GNOME Extensions
 release: $(EXT_ID).zip
 
+native/libpaperwm-pane.so: native/pane.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PANE_CFLAGS) -fPIC -shared $< $(LDFLAGS) -o $@
+
+native/PaperWMPane-1.0.typelib: native/PaperWMPane-1.0.gir
+	gi-compile-repository --includedir="$(PANE_GIR_DIR)" $(PANE_GIR_FLAGS) -o $@ $<
 
 $(EXT_ID).zip: $(RELEASE_FILES)
 	@$(call rich_echo,"ZIP","$@")
-	@$(ZIP) -r $@ $^
+	@$(ZIP) -r -FS $@ $^
 
 schemas/gschemas.compiled: $(GSCHEMA_FILES)
 	@$(call rich_echo,"MAKE","$@")
 	@$(MAKE) -C schemas gschemas.compiled
 
-.PHONY: install uninstall release
+.PHONY: install uninstall release $(EXT_ID).zip
 
 include lib.mk

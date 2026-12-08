@@ -3,6 +3,8 @@ TAGS
 
 # any generated extension zip
 paperwm@paperwm.github.com.zip
+native/libpaperwm-pane.so
+native/PaperWMPane-1.0.typelib
 
 # eslint support files
 node_modules/
